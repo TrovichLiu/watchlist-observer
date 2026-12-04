@@ -1,0 +1,28 @@
+# Secrets & local data
+.env
+data/
+*.db
+*.sqlite3
+.alert_state.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+._*
+.idea/
+.vscode/
+
+# Frontend build (if added later)
+web/node_modules/
+web/dist/
