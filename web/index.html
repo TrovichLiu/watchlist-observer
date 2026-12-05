@@ -5,51 +5,96 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Watchlist Observer</title>
   <link rel="stylesheet" href="/assets/style.css" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
   <div class="wrap">
     <header>
       <div>
         <h1>Watchlist Observer</h1>
-        <div class="sub">自选股基本面同步 · 技术面转折提醒（进门 MCP）</div>
+        <div class="sub">资讯汇总 · 动态跟踪 · 技术面转折（本地 fixtures）</div>
       </div>
       <div class="badge"><span id="statusDot" class="dot"></span><span id="statusText">connecting…</span></div>
     </header>
 
-    <div class="grid">
-      <section class="panel">
-        <h2 id="stockTitle">联想集团</h2>
-        <div class="meta" id="stockMeta"></div>
-        <div class="actions">
-          <button class="primary" id="btnSync">同步基本面</button>
-          <button id="btnScan">扫描技术面</button>
+    <section class="panel hero-panel">
+      <div class="hero-top">
+        <div>
+          <h2 id="stockTitle">联想集团</h2>
+          <div class="meta" id="stockMeta"></div>
         </div>
-        <div class="metrics" id="metrics"></div>
-        <h2 style="margin-top:20px">技术面状态</h2>
-        <div class="meta" id="techMeta"></div>
-        <div id="techExtras" class="empty"></div>
-      </section>
+        <div class="actions">
+          <button type="button" id="btnSync">重载资讯</button>
+          <button type="button" class="primary" id="btnScan">扫描技术面</button>
+        </div>
+      </div>
+      <div id="actionStatus" class="action-status" aria-live="polite"></div>
 
+      <h2>技术面</h2>
+      <div class="metrics" id="techMetrics"></div>
+      <div class="chart-block">
+        <div class="chart-label">K 线 · MA</div>
+        <div id="candleChart" class="chart"></div>
+      </div>
+      <div class="chart-block">
+        <div class="chart-label">MACD</div>
+        <div id="macdChart" class="chart chart-sm"></div>
+      </div>
+      <div id="techExtras" class="empty"></div>
+    </section>
+
+    <div class="grid twin">
       <section class="panel">
-        <h2>转折提醒</h2>
-        <ul class="list" id="alerts"></ul>
-        <h2 style="margin-top:18px">资讯 / 动态</h2>
-        <ul class="list" id="feed"></ul>
+        <h2>资讯汇总</h2>
+        <p class="section-hint">内参 / dailyReport（fixture）</p>
+        <ul class="list" id="feedDigest"></ul>
+      </section>
+      <section class="panel">
+        <h2>动态跟踪</h2>
+        <p class="section-hint">研报 · 点评 · 纪要 · 公众号（fixture）</p>
+        <ul class="list" id="feedTracking"></ul>
       </section>
     </div>
 
+    <section class="panel">
+      <h2>转折提醒</h2>
+      <ul class="list" id="alerts"></ul>
+    </section>
+
     <p class="footer">
-      数据来源：进门投研 MCP。本工具仅供信息观察与学习，不构成投资建议。
-      技术面算法参考开源 ZigZag / MA·MACD 交叉思路；行情 K 线仅从进门 <code>get_stock_kline</code> 拉取。
+      开源默认数据源为本地 fixtures，不发起远程 API。私有情报源请在仓外适配器接入。
+      本工具仅供信息观察与学习，不构成投资建议。
     </p>
+  </div>
+
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-backdrop" data-close="1"></div>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+      <div class="drawer-head">
+        <div>
+          <div class="kind" id="drawerKind"></div>
+          <h3 id="drawerTitle"></h3>
+          <div class="time" id="drawerMeta"></div>
+        </div>
+        <button type="button" class="drawer-close" data-close="1" aria-label="关闭">关闭</button>
+      </div>
+      <div class="drawer-body" id="drawerBody"></div>
+      <div class="drawer-foot" id="drawerFoot"></div>
+    </aside>
   </div>
 
   <script>
     const SYMBOL = "hk00992";
-    const KEY_METRICS = [
-      "营业收入", "净利润", "归母净利润", "毛利率", "净利率", "ROE",
-      "市盈率TTM", "市净率", "市销率TTM", "股息率TTM", "总市值", "营收同比", "归母净利润同比"
-    ];
+    let activeSymbol = SYMBOL;
+    let candleChart = null;
+    let macdChart = null;
+    let candleSeries = null;
+    let maShortSeries = null;
+    let maLongSeries = null;
+    let macdHistSeries = null;
+    let macdDifSeries = null;
+    let macdDeaSeries = null;
+    let busy = false;
 
     async function api(path, opts) {
       const res = await fetch(path, opts);
@@ -60,74 +105,11 @@
       return res.json();
     }
 
-    function fmt(v, unit) {
+    function fmt(v, digits = 2) {
       if (v === null || v === undefined || v === "") return "—";
       const n = Number(v);
-      if (!Number.isNaN(n) && Math.abs(n) >= 1e8) {
-        return (n / 1e8).toFixed(2) + " 亿" + (unit ? ` ${unit}` : "");
-      }
-      if (!Number.isNaN(n) && String(v).includes(".")) {
-        return Number(n).toFixed(4) + (unit ? ` ${unit}` : "");
-      }
-      return String(v) + (unit ? ` ${unit}` : "");
-    }
-
-    function renderMetrics(snapshot) {
-      const metrics = ((snapshot || {}).metrics) || {};
-      const box = document.getElementById("metrics");
-      const keys = KEY_METRICS.filter(k => metrics[k]);
-      const use = keys.length ? keys : Object.keys(metrics).slice(0, 12);
-      if (!use.length) {
-        box.innerHTML = '<div class="empty">暂无财务快照，请先同步</div>';
-        return;
-      }
-      box.innerHTML = use.map(k => {
-        const item = metrics[k] || {};
-        return `<div class="metric"><div class="k">${k}</div><div class="v">${fmt(item.value, item.unit || "")}</div></div>`;
-      }).join("");
-    }
-
-    function renderFeed(items) {
-      const el = document.getElementById("feed");
-      if (!items.length) {
-        el.innerHTML = '<li class="empty">暂无资讯</li>';
-        return;
-      }
-      el.innerHTML = items.map(it => `
-        <li>
-          <div><span class="kind">${it.kind}</span><span class="title">${escapeHtml(it.title)}</span></div>
-          <div class="summary">${escapeHtml(it.summary || "")}</div>
-          <div class="time">${escapeHtml(it.published_at || it.created_at || "")}</div>
-        </li>
-      `).join("");
-    }
-
-    function renderAlerts(items) {
-      const el = document.getElementById("alerts");
-      if (!items.length) {
-        el.innerHTML = '<li class="empty">暂无转折提醒</li>';
-        return;
-      }
-      el.innerHTML = items.map(a => `
-        <li class="alert ${a.direction || ""}">
-          <div class="title">${escapeHtml(a.title)}</div>
-          <div class="summary">${escapeHtml(a.detail)}</div>
-          <div class="time">${escapeHtml(a.bar_date || "")} · ${escapeHtml(a.created_at || "")}${a.acked ? " · 已读" : ""}</div>
-        </li>
-      `).join("");
-    }
-
-    function renderTech(state) {
-      const p = (state && state.payload) || {};
-      document.getElementById("techMeta").innerHTML = `
-        <span>最新收盘 <strong>${fmt(p.latest_close)}</strong></span>
-        <span>日期 <strong>${escapeHtml(p.latest_date || "—")}</strong></span>
-        <span>MA短 <strong>${fmt(p.ma_short)}</strong></span>
-        <span>MA长 <strong>${fmt(p.ma_long)}</strong></span>
-        <span>MACD Hist <strong>${fmt(p.macd_hist)}</strong></span>
-      `;
-      const zz = (p.zigzag_recent || []).map(z => `${z.date} ${z.type} ${z.price}`).join(" · ");
-      document.getElementById("techExtras").textContent = zz ? `ZigZag: ${zz}` : "暂无 ZigZag 转折";
+      if (Number.isNaN(n)) return String(v);
+      return n.toFixed(digits);
     }
 
     function escapeHtml(s) {
@@ -138,88 +120,268 @@
         .replaceAll('"', "&quot;");
     }
 
+    function setActionStatus(msg) {
+      document.getElementById("actionStatus").textContent = msg || "";
+    }
+
+    function setBusy(on, label) {
+      busy = on;
+      document.getElementById("btnSync").disabled = on;
+      document.getElementById("btnScan").disabled = on;
+      if (on) setActionStatus(label || "处理中…");
+      else if (!label) setActionStatus("");
+    }
+
+    function ensureCharts() {
+      if (candleChart) return;
+      const candleEl = document.getElementById("candleChart");
+      const macdEl = document.getElementById("macdChart");
+      const common = {
+        layout: { background: { color: "transparent" }, textColor: "#8fa3b8" },
+        grid: { vertLines: { color: "#2a3644" }, horzLines: { color: "#2a3644" } },
+        rightPriceScale: { borderColor: "#2a3644" },
+        timeScale: { borderColor: "#2a3644" },
+      };
+
+      candleChart = LightweightCharts.createChart(candleEl, { ...common, height: 360, width: candleEl.clientWidth });
+      candleSeries = candleChart.addCandlestickSeries({
+        upColor: "#2ecc71", downColor: "#e74c3c",
+        borderUpColor: "#2ecc71", borderDownColor: "#e74c3c",
+        wickUpColor: "#2ecc71", wickDownColor: "#e74c3c",
+      });
+      maShortSeries = candleChart.addLineSeries({ color: "#3d9cfd", lineWidth: 2, title: "MA短" });
+      maLongSeries = candleChart.addLineSeries({ color: "#f0b429", lineWidth: 2, title: "MA长" });
+
+      macdChart = LightweightCharts.createChart(macdEl, { ...common, height: 160, width: macdEl.clientWidth });
+      macdHistSeries = macdChart.addHistogramSeries({
+        base: 0, priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
+      });
+      macdDifSeries = macdChart.addLineSeries({ color: "#3d9cfd", lineWidth: 1 });
+      macdDeaSeries = macdChart.addLineSeries({ color: "#f0b429", lineWidth: 1 });
+
+      candleChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+        if (range) macdChart.timeScale().setVisibleLogicalRange(range);
+      });
+      macdChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+        if (range) candleChart.timeScale().setVisibleLogicalRange(range);
+      });
+      window.addEventListener("resize", () => {
+        if (!candleChart) return;
+        candleChart.applyOptions({ width: candleEl.clientWidth });
+        macdChart.applyOptions({ width: macdEl.clientWidth });
+      });
+    }
+
+    function renderTech(state) {
+      ensureCharts();
+      const p = (state && state.payload) || {};
+      const shortP = p.ma_short_period || 5;
+      const longP = p.ma_long_period || 20;
+      document.getElementById("techMetrics").innerHTML = [
+        ["最新收盘", fmt(p.latest_close)],
+        ["日期", p.latest_date || "—"],
+        [`MA${shortP}`, fmt(p.ma_short)],
+        [`MA${longP}`, fmt(p.ma_long)],
+        ["MACD DIF", fmt(p.macd_dif, 4)],
+        ["MACD DEA", fmt(p.macd_dea, 4)],
+        ["MACD Hist", fmt(p.macd_hist, 4)],
+        ["K线根数", p.bar_count || 0],
+      ].map(([k, v]) => `<div class="metric"><div class="k">${k}</div><div class="v">${escapeHtml(String(v))}</div></div>`).join("");
+
+      const bars = Array.isArray(p.bars) ? p.bars.filter((b) => b.time) : [];
+      if (!bars.length) {
+        candleSeries.setData([]);
+        maShortSeries.setData([]);
+        maLongSeries.setData([]);
+        macdHistSeries.setData([]);
+        macdDifSeries.setData([]);
+        macdDeaSeries.setData([]);
+        document.getElementById("techExtras").textContent = "暂无 K 线。先运行 python3 pipeline.py local。";
+        return;
+      }
+
+      candleSeries.setData(bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })));
+      maShortSeries.setData(bars.filter((b) => b.ma_short != null).map((b) => ({ time: b.time, value: b.ma_short })));
+      maLongSeries.setData(bars.filter((b) => b.ma_long != null).map((b) => ({ time: b.time, value: b.ma_long })));
+      macdHistSeries.setData(bars.filter((b) => b.macd_hist != null).map((b) => ({
+        time: b.time, value: b.macd_hist,
+        color: b.macd_hist >= 0 ? "rgba(46,204,113,0.7)" : "rgba(231,76,60,0.7)",
+      })));
+      macdDifSeries.setData(bars.filter((b) => b.macd_dif != null).map((b) => ({ time: b.time, value: b.macd_dif })));
+      macdDeaSeries.setData(bars.filter((b) => b.macd_dea != null).map((b) => ({ time: b.time, value: b.macd_dea })));
+      candleChart.timeScale().fitContent();
+      macdChart.timeScale().fitContent();
+
+      const zz = (p.zigzag_recent || []).map((z) => `${z.date} ${z.type} ${fmt(z.price)}`).join(" · ");
+      const maX = (p.ma_cross_recent || []).map((x) => `${x.date} ${x.direction}`).join(" · ");
+      const macdX = (p.macd_cross_recent || []).map((x) => `${x.date} ${x.direction}`).join(" · ");
+      document.getElementById("techExtras").innerHTML = [
+        zz ? `<div>ZigZag：${escapeHtml(zz)}</div>` : "",
+        maX ? `<div>均线交叉：${escapeHtml(maX)}</div>` : "",
+        macdX ? `<div>MACD 交叉：${escapeHtml(macdX)}</div>` : "",
+      ].filter(Boolean).join("") || '<div class="empty">暂无交叉/转折摘要</div>';
+    }
+
+    const KIND_LABEL = {
+      daily_report: "内参", research: "研报", comment: "点评", minutes: "纪要", article: "公众号",
+    };
+
+    function channelOf(it) {
+      if (it.channel) return it.channel;
+      if ((it.payload || {}).channel) return it.payload.channel;
+      return it.kind === "daily_report" ? "digest" : "tracking";
+    }
+
+    function renderFeedList(el, items, emptyText) {
+      if (!items.length) {
+        el.innerHTML = `<li class="empty">${escapeHtml(emptyText)}</li>`;
+        return;
+      }
+      el.innerHTML = items.map((it) => {
+        const label = (it.payload && it.payload.kind_label) || KIND_LABEL[it.kind] || it.kind;
+        return `
+        <li class="feed-item" data-id="${escapeHtml(it.id)}">
+          <div><span class="kind">${escapeHtml(label)}</span><span class="title">${escapeHtml(it.title)}</span></div>
+          <div class="summary">${escapeHtml(it.summary || "")}</div>
+          <div class="feed-row">
+            <span class="time">${escapeHtml(it.published_at || it.created_at || "")}</span>
+            <button type="button" class="linkish" data-open="${escapeHtml(it.id)}">展开全文</button>
+          </div>
+        </li>`;
+      }).join("");
+    }
+
+    function renderFeeds(items) {
+      renderFeedList(document.getElementById("feedDigest"), items.filter((it) => channelOf(it) === "digest"), "暂无资讯汇总");
+      renderFeedList(document.getElementById("feedTracking"), items.filter((it) => channelOf(it) === "tracking"), "暂无动态跟踪");
+    }
+
+    async function openFeedDetail(id) {
+      const drawer = document.getElementById("drawer");
+      document.getElementById("drawerTitle").textContent = "加载中…";
+      document.getElementById("drawerBody").textContent = "";
+      document.getElementById("drawerKind").textContent = "";
+      document.getElementById("drawerMeta").textContent = "";
+      document.getElementById("drawerFoot").innerHTML = "";
+      drawer.hidden = false;
+      try {
+        const it = await api(`/api/v1/fundamentals/feed/${encodeURIComponent(id)}`);
+        const payload = it.payload || {};
+        const label = payload.kind_label || KIND_LABEL[it.kind] || it.kind;
+        const channelLabel = payload.channel_label || (channelOf(it) === "digest" ? "资讯汇总" : "动态跟踪");
+        document.getElementById("drawerKind").textContent = `${channelLabel} · ${label}`;
+        document.getElementById("drawerTitle").textContent = it.title || "";
+        document.getElementById("drawerMeta").textContent = [
+          it.published_at || it.created_at || "", payload.institution || "", payload.author || "",
+        ].filter(Boolean).join(" · ");
+        document.getElementById("drawerBody").textContent = payload.body || it.summary || "无正文";
+        if (payload.url) {
+          document.getElementById("drawerFoot").innerHTML =
+            `<a href="${escapeHtml(payload.url)}" target="_blank" rel="noopener noreferrer">打开原始链接</a>`;
+        }
+      } catch (e) {
+        document.getElementById("drawerTitle").textContent = "加载失败";
+        document.getElementById("drawerBody").textContent = String(e.message || e);
+      }
+    }
+
+    function closeDrawer() {
+      document.getElementById("drawer").hidden = true;
+    }
+
+    document.getElementById("drawer").addEventListener("click", (ev) => {
+      if (ev.target && ev.target.getAttribute && ev.target.getAttribute("data-close")) closeDrawer();
+    });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeDrawer(); });
+    document.querySelector(".wrap").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-open]");
+      if (!btn) return;
+      ev.preventDefault();
+      openFeedDetail(btn.getAttribute("data-open"));
+    });
+
+    function renderAlerts(items) {
+      const el = document.getElementById("alerts");
+      if (!items.length) {
+        el.innerHTML = '<li class="empty">暂无转折提醒</li>';
+        return;
+      }
+      el.innerHTML = items.map((a) => `
+        <li class="alert ${a.direction || ""}">
+          <div class="title">${escapeHtml(a.title)}</div>
+          <div class="summary">${escapeHtml(a.detail)}</div>
+          <div class="time">${escapeHtml(a.bar_date || "")} · ${escapeHtml(a.created_at || "")}${a.acked ? " · 已读" : ""}</div>
+        </li>
+      `).join("");
+    }
+
     async function refresh() {
       const health = await api("/api/v1/health");
       const dot = document.getElementById("statusDot");
       const text = document.getElementById("statusText");
-      if (health.comein) {
+      if (health.ok) {
         dot.className = "dot ok";
-        text.textContent = "ComeIn 已连接";
+        text.textContent = `本地源 · ${health.watchlist_count || 0} 标的`;
       } else {
         dot.className = "dot bad";
-        text.textContent = health.has_key ? `ComeIn 异常` : "缺少 COMEIN_MCP_KEY";
+        text.textContent = "服务异常";
       }
 
       const list = await api("/api/v1/watchlist");
-      const item = list.find(x => x.full_code === SYMBOL) || list[0];
-      if (!item) return;
+      const item = list.find((x) => x.full_code === SYMBOL) || list[0];
+      if (!item) {
+        document.getElementById("stockMeta").textContent = "请先运行 python3 pipeline.py local";
+        return;
+      }
+      activeSymbol = item.full_code;
       document.getElementById("stockTitle").textContent = item.name;
       document.getElementById("stockMeta").innerHTML = `
-        <span>代码 <strong>${item.full_code}</strong></span>
-        <span>市场 <strong>${item.market}</strong></span>
-        <span>symbol <strong>${item.symbol}</strong></span>
+        <span>代码 <strong>${escapeHtml(item.full_code)}</strong></span>
+        <span>市场 <strong>${escapeHtml(item.market)}</strong></span>
       `;
 
-      try {
-        const snap = await api(`/api/v1/fundamentals/${item.full_code}`);
-        renderMetrics((snap.payload || {}).snapshot);
-      } catch {
-        renderMetrics(null);
-      }
-      try {
-        const feed = await api(`/api/v1/fundamentals/${item.full_code}/feed`);
-        renderFeed(feed);
-      } catch {
-        renderFeed([]);
-      }
-      try {
-        const tech = await api(`/api/v1/technical/${item.full_code}`);
-        renderTech(tech);
-      } catch {
-        renderTech(null);
-      }
-      const alerts = await api(`/api/v1/alerts?symbol=${encodeURIComponent(item.full_code)}`);
-      renderAlerts(alerts);
+      try { renderFeeds(await api(`/api/v1/fundamentals/${item.full_code}/feed?limit=80`)); }
+      catch { renderFeeds([]); }
+      try { renderTech(await api(`/api/v1/technical/${item.full_code}`)); }
+      catch { renderTech(null); }
+      renderAlerts(await api(`/api/v1/alerts?symbol=${encodeURIComponent(item.full_code)}`));
     }
 
-    document.getElementById("btnSync").onclick = async () => {
-      document.getElementById("btnSync").disabled = true;
+    document.getElementById("btnSync").addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      if (busy) return;
+      setBusy(true, "正在重载本地资讯…");
       try {
-        await api(`/api/v1/fundamentals/${SYMBOL}/sync`, { method: "POST" });
+        await api(`/api/v1/fundamentals/${activeSymbol}/sync`, { method: "POST" });
         await refresh();
+        setActionStatus("资讯已从 fixtures 重载");
       } catch (e) {
-        alert("同步失败: " + e.message);
+        setActionStatus("重载失败: " + e.message);
       } finally {
-        document.getElementById("btnSync").disabled = false;
+        setBusy(false, "keep");
       }
-    };
+    });
 
-    document.getElementById("btnScan").onclick = async () => {
-      document.getElementById("btnScan").disabled = true;
+    document.getElementById("btnScan").addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      if (busy) return;
+      setBusy(true, "正在扫描技术面（本地 K 线）…");
       try {
-        await api(`/api/v1/technical/${SYMBOL}/scan`, { method: "POST" });
+        await api(`/api/v1/technical/${activeSymbol}/scan`, { method: "POST" });
         await refresh();
+        setActionStatus("技术面扫描完成");
       } catch (e) {
-        alert("扫描失败: " + e.message);
+        setActionStatus("扫描失败: " + e.message);
       } finally {
-        document.getElementById("btnScan").disabled = false;
+        setBusy(false, "keep");
       }
-    };
+    });
 
-    function listenSSE(url) {
-      const es = new EventSource(url);
-      es.onmessage = () => { refresh().catch(() => {}); };
-      es.onerror = () => {};
-      return es;
-    }
-
-    listenSSE("/api/v1/fundamentals/stream");
-    listenSSE("/api/v1/alerts/stream");
-    refresh().catch(err => {
+    refresh().catch((err) => {
       document.getElementById("statusDot").className = "dot bad";
       document.getElementById("statusText").textContent = String(err.message || err);
     });
-    setInterval(() => refresh().catch(() => {}), 60000);
+    setInterval(() => { if (!busy) refresh().catch(() => {}); }, 60000);
   </script>
 </body>
 </html>

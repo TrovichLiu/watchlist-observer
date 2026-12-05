@@ -1,0 +1,92 @@
+{
+  "code": "00992",
+  "name": "联想集团",
+  "digest": [
+    {
+      "id": "fx-digest-1",
+      "code": "00992",
+      "name": "联想集团",
+      "channel": "digest",
+      "kind": "daily_report",
+      "kind_label": "内参",
+      "title": "联想集团：示例内参 — AI 服务器与利润率（脱敏样例）",
+      "summary": "这是开源演示用的合成内参摘要，不代表真实投研结论。关注收入增速、ISG 利润率与订单储备量级变化。",
+      "body": "【演示正文】\n1. 收入与利润：样例数据，仅用于本地 UI/流水线演示。\n2. ISG：关注经营利润率与 AI 服务器订单储备的环比变化。\n3. 风险提示：本条目为 fixture，禁止当作投资依据。",
+      "published_at": "2026-11-20"
+    },
+    {
+      "id": "fx-digest-2",
+      "code": "00992",
+      "name": "联想集团",
+      "channel": "digest",
+      "kind": "daily_report",
+      "kind_label": "内参",
+      "title": "联想集团：示例内参 — 季度业绩要点（脱敏样例）",
+      "summary": "合成样例：单季收入与经调利润创新高叙事，用于验证「资讯汇总」分区渲染。",
+      "body": "【演示正文】业绩要点列表仅为占位。完整私有情报请在投资伙伴仓通过私有源适配器接入。",
+      "published_at": "2026-11-19"
+    }
+  ],
+  "tracking": [
+    {
+      "id": "fx-track-1",
+      "code": "00992",
+      "name": "联想集团",
+      "channel": "tracking",
+      "kind": "research",
+      "kind_label": "研报",
+      "title": "示例研报：业绩超预期叙事（脱敏）",
+      "summary": "合成研报摘要：收入/利润超预期、AI 基建兑现。仅供开源演示。",
+      "body": "【演示研报正文】Investment thesis placeholder. Not real research.",
+      "published_at": "2026-11-23",
+      "institution": "Demo Securities",
+      "author": "Demo Analyst",
+      "url": ""
+    },
+    {
+      "id": "fx-track-2",
+      "code": "00992",
+      "name": "联想集团",
+      "channel": "tracking",
+      "kind": "comment",
+      "kind_label": "点评",
+      "title": "示例点评：ISG 双引擎（脱敏）",
+      "summary": "合成点评：IDG/ISG 结构变化示意。",
+      "body": "【演示点评】结构观察占位文本。",
+      "published_at": "2026-11-21",
+      "institution": "Demo Research",
+      "author": "",
+      "url": ""
+    },
+    {
+      "id": "fx-track-3",
+      "code": "00992",
+      "name": "联想集团",
+      "channel": "tracking",
+      "kind": "minutes",
+      "kind_label": "纪要",
+      "title": "示例纪要：业绩说明会问答（脱敏）",
+      "summary": "合成纪要：管理层对利润结构与股价的回应占位。",
+      "body": "【演示纪要】Q&A placeholder.",
+      "published_at": "2026-11-20",
+      "institution": "",
+      "author": "",
+      "url": ""
+    },
+    {
+      "id": "fx-track-4",
+      "code": "00992",
+      "name": "联想集团",
+      "channel": "tracking",
+      "kind": "article",
+      "kind_label": "公众号",
+      "title": "示例公众号：主营业务结构观察（脱敏）",
+      "summary": "合成文章摘要，验证动态跟踪栏。",
+      "body": "【演示文章】正文占位。",
+      "published_at": "2026-11-19",
+      "institution": "Demo Media",
+      "author": "Demo Writer",
+      "url": ""
+    }
+  ]
+}

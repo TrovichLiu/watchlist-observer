@@ -1,9 +1,14 @@
 # Secrets & local data
 .env
+.secrets/
 data/
+cache/
 *.db
 *.sqlite3
 .alert_state.json
+
+# Private source adapters (never publish)
+reporting/sources/_private/
 
 # Python
 __pycache__/

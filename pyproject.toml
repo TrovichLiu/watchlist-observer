@@ -1,7 +1,7 @@
 [project]
 name = "watchlist-observer"
-version = "0.1.0"
-description = "Watchlist fundamentals sync + technical trend-reversal alerts via ComeIn MCP"
+version = "0.2.0"
+description = "Open-source watchlist observer: local feed fixtures + technical trend alerts"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -9,19 +9,22 @@ authors = [{ name = "Trovich_Liu" }]
 dependencies = [
   "fastapi>=0.115.0",
   "uvicorn[standard]>=0.32.0",
-  "httpx>=0.27.0",
   "pydantic>=2.9.0",
-  "pydantic-settings>=2.6.0",
-  "apscheduler>=3.10.4",
-  "python-dotenv>=1.0.1",
 ]
 
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
 [project.scripts]
-watchlist-observer = "watchlist_observer.main:run"
+watchlist-observer = "reporting.pipeline:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+include = ["reporting*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

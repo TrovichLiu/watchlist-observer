@@ -1,13 +1,14 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """Technical indicators for trend-reversal detection.
 
 Algorithm ideas adapted from open-source MIT projects
-(a-stock-data-quant ZigZag / MA-MACD crossover style). Market bars come
-exclusively from ComeIn MCP `get_stock_kline`.
+(a-stock-data-quant ZigZag / MA-MACD crossover style).
+Bars come from QuoteSource (default: local CSV fixtures).
 """
-
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, List, Optional
 
 
 def sma(values: list[float], window: int) -> list[float | None]:
@@ -49,7 +50,6 @@ def macd(
         if ema_fast[i] is None or ema_slow[i] is None:
             continue
         dif[i] = ema_fast[i] - ema_slow[i]  # type: ignore[operator]
-    # signal on available dif values
     dif_vals = [d if d is not None else 0.0 for d in dif]
     dea = ema(dif_vals, signal)
     hist: list[float | None] = [None] * len(closes)
@@ -73,7 +73,6 @@ def zigzag(closes: list[float], step: int = 3) -> list[dict[str, Any]]:
             pivots.append({"index": i, "price": center, "type": "peak"})
         elif center == min(window):
             pivots.append({"index": i, "price": center, "type": "trough"})
-    # collapse consecutive same-type by keeping extremes
     cleaned: list[dict[str, Any]] = []
     for p in pivots:
         if not cleaned:
@@ -107,3 +106,74 @@ def detect_cross(
                 events.append({"index": i, "direction": "bearish"})
         prev_diff = diff
     return events
+
+
+def analyze_bars(
+    bars: List[Any],
+    *,
+    ma_short: int = 5,
+    ma_long: int = 20,
+) -> dict[str, Any]:
+    """Build technical payload from Bar-like objects (date/open/high/low/close)."""
+    closes = [float(b.close) for b in bars]
+    dates = [str(b.date) for b in bars]
+    ma_s = sma(closes, ma_short)
+    ma_l = sma(closes, ma_long)
+    dif, dea, hist = macd(closes)
+    zz = zigzag(closes, step=3)
+    ma_crosses = detect_cross(ma_s, ma_l)
+    macd_crosses = detect_cross(dif, dea)
+
+    series: list[dict[str, Any]] = []
+    for i, bar in enumerate(bars):
+        series.append(
+            {
+                "time": dates[i],
+                "open": float(bar.open),
+                "high": float(bar.high),
+                "low": float(bar.low),
+                "close": float(bar.close),
+                "volume": float(getattr(bar, "volume", 0) or 0),
+                "ma_short": ma_s[i],
+                "ma_long": ma_l[i],
+                "macd_dif": dif[i],
+                "macd_dea": dea[i],
+                "macd_hist": hist[i],
+            }
+        )
+
+    return {
+        "ma_short_period": ma_short,
+        "ma_long_period": ma_long,
+        "bar_count": len(closes),
+        "latest_date": dates[-1] if dates else None,
+        "latest_close": closes[-1] if closes else None,
+        "ma_short": ma_s[-1] if ma_s else None,
+        "ma_long": ma_l[-1] if ma_l else None,
+        "macd_dif": dif[-1] if dif else None,
+        "macd_dea": dea[-1] if dea else None,
+        "macd_hist": hist[-1] if hist else None,
+        "bars": series,
+        "zigzag_recent": [
+            {
+                "date": dates[p["index"]] if p["index"] < len(dates) else None,
+                "price": p["price"],
+                "type": p["type"],
+            }
+            for p in zz[-5:]
+        ],
+        "ma_cross_recent": [
+            {"date": dates[e["index"]], "direction": e["direction"]}
+            for e in ma_crosses[-3:]
+            if e["index"] < len(dates)
+        ],
+        "macd_cross_recent": [
+            {"date": dates[e["index"]], "direction": e["direction"]}
+            for e in macd_crosses[-3:]
+            if e["index"] < len(dates)
+        ],
+        "_ma_crosses": ma_crosses,
+        "_macd_crosses": macd_crosses,
+        "_zigzag": zz,
+        "_dates": dates,
+    }
